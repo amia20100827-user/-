@@ -1268,7 +1268,16 @@
         ui.btnRestartTop.classList.add('hidden');
         ui.touchControls.classList.add('hidden');
       };
-
+const spriteCache = {};
+function loadSprite(key, filename) {
+  const img = new Image();
+  img.onload = () => { spriteCache[key] = img; };
+  img.onerror = () => { spriteCache[key] = null; };
+  img.src = `./${filename}?v=2`;
+}
+loadSprite('uk', 'uk.jpg');
+loadSprite('iceland', 'iceland.jpg');
+loadSprite('map', 'map.jpg');
       ui.btnMenuFromPause.addEventListener('click', returnToMenu);
       ui.btnChangeMode.addEventListener('click', returnToMenu);
 
