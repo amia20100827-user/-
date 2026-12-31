@@ -1,1 +1,500 @@
 
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>鱈魚戰爭：北大西洋洋流爭霸戰</title>
+  <style>
+    :root {
+      --bg: #07131f;
+      --panel: #0f2236;
+      --text: #e8f3ff;
+      --muted: #9ab6d1;
+      --ice: #7be3ff;
+      --warm: #ff7b54;
+      --gold: #ffd166;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: radial-gradient(circle at top, #122c46, var(--bg));
+      color: var(--text);
+      font-family: "Noto Sans TC", system-ui, -apple-system, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      padding: 14px;
+      gap: 10px;
+    }
+    header {
+      width: min(960px, 100%);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      background: var(--panel);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 12px;
+      padding: 10px 16px;
+    }
+    h1 { margin: 0; font-size: 1.15rem; letter-spacing: 0.04em; }
+    .hud { display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.95rem; align-items: center; }
+    .badge { padding: 3px 9px; border-radius: 999px; background: rgba(255,255,255,0.08); }
+    .controls-bar {
+      width: min(960px, 100%);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+    button, select {
+      background: #1a3a5c;
+      color: var(--text);
+      border: 1px solid rgba(255,255,255,0.2);
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 0.9rem;
+      cursor: pointer;
+    }
+    button:hover { background: #25507d; }
+    canvas {
+      width: min(960px, 100%);
+      height: auto;
+      aspect-ratio: 16 / 10;
+      border-radius: 14px;
+      border: 2px solid rgba(123, 227, 255, 0.35);
+      box-shadow: 0 18px 45px rgba(0,0,0,0.45);
+      background: #0b2338;
+      touch-action: none;
+    }
+    .note {
+      width: min(960px, 100%);
+      background: rgba(15, 34, 54, 0.85);
+      border-left: 4px solid var(--gold);
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 0.88rem;
+      line-height: 1.55;
+      color: var(--muted);
+    }
+    .note strong { color: var(--text); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🐟 鱈魚戰爭：冰島 vs. 英國</h1>
+    <div class="hud">
+      <span class="badge">🇮🇸 冰島：<strong id="scoreIS">0</strong></span>
+      <span class="badge">🇬🇧 英國：<strong id="scoreUK">0</strong></span>
+      <span class="badge">⏱️ 時間：<strong id="timer">60</strong>s</span>
+      <span class="badge" id="statusBadge">狀態：航行中</span>
+    </div>
+  </header>
+
+  <div class="controls-bar">
+    <div>
+      操作：<strong>WASD / 方向鍵</strong> 移動搶鱈魚 ｜
+      <span style="color:var(--ice)">■ 寒流：定住 5 秒</span> ｜
+      <span style="color:var(--warm)">■ 暖流：飄往北冰洋</span>
+    </div>
+    <div style="display:flex; gap:8px; align-items:center;">
+      <label>你的陣營：
+        <select id="sideSelect">
+          <option value="IS">冰島（主場 EEZ）</option>
+          <option value="UK">英國（遠洋拖網）</option>
+        </select>
+      </label>
+      <button id="restartBtn">重新開始</button>
+    </div>
+  </div>
+
+  <canvas id="game" width="960" height="600"></canvas>
+
+  <div class="note">
+    <strong>歐洲區域地理連結（翰林脈絡）：</strong>冰島周邊因寒暖流交會與大陸棚地形形成豐富鱈魚場，
+    1958–1976 年的鱈魚戰爭核心在於 <strong>200 海里專屬經濟區（EEZ）</strong> 資源管轄權。
+    本遊戲將寒流設為結冰定格 5 秒、暖流設為向北推送至北冰洋漂流區，增加海流判讀與路線決策。
+  </div>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+
+    const scoreISEl = document.getElementById("scoreIS");
+    const scoreUKEl = document.getElementById("scoreUK");
+    const timerEl = document.getElementById("timer");
+    const statusBadge = document.getElementById("statusBadge");
+    const sideSelect = document.getElementById("sideSelect");
+    const restartBtn = document.getElementById("restartBtn");
+
+    const ARCTIC_Y = 88;       // 北冰洋漂流區分界
+    const EEZ_Y = 185;          // 200 海里專屬經濟區示意線
+    const GAME_DURATION = 60;
+
+    const keys = {};
+    window.addEventListener("keydown", (e) => {
+      keys[e.key.toLowerCase()] = true;
+      if (["arrowup","arrowdown","arrowleft","arrowright"," "].includes(e.key.toLowerCase())) {
+        e.preventDefault();
+      }
+    });
+    window.addEventListener("keyup", (e) => {
+      keys[e.key.toLowerCase()] = false;
+    });
+
+    function createShip(side, isPlayer) {
+      return {
+        side,
+        isPlayer,
+        x: side === "IS" ? 320 : 640,
+        y: 390,
+        vx: 0,
+        vy: 0,
+        r: 18,
+        speed: 255,
+        frozenUntil: 0,     // ms timestamp
+        driftingArctic: false,
+        driftTimer: 0,
+        cooldown: 0
+      };
+    }
+
+    let playerSide = "IS";
+    let player, ai, codList, currents, scores, startTime, gameOver, winnerText, lastFrame;
+
+    function spawnCurrents() {
+      currents = [
+        { type: "cold", x: 165, y: 270, w: 150, h: 78, vx: 22, label: "寒流" },
+        { type: "cold", x: 655, y: 420, w: 160, h: 80, vx: -20, label: "寒流" },
+        { type: "warm", x: 405, y: 315, w: 155, h: 76, vx: 18, label: "暖流" },
+        { type: "warm", x: 220, y: 470, w: 145, h: 72, vx: -16, label: "暖流" }
+      ];
+    }
+
+    function spawnCod(count = 10) {
+      codList = [];
+      for (let i = 0; i < count; i++) {
+        codList.push(makeSingleCod());
+      }
+    }
+
+    function makeSingleCod() {
+      return {
+        x: 100 + Math.random() * (canvas.width - 200),
+        y: EEZ_Y + 45 + Math.random() * (canvas.height - EEZ_Y - 105),
+        vx: (Math.random() - 0.5) * 65,
+        vy: (Math.random() - 0.5) * 45,
+        value: Math.random() < 0.25 ? 3 : 1,
+        phase: Math.random() * Math.PI * 2
+      };
+    }
+
+    function initGame() {
+      playerSide = sideSelect.value;
+      const aiSide = playerSide === "IS" ? "UK" : "IS";
+      player = createShip(playerSide, true);
+      ai = createShip(aiSide, false);
+      scores = { IS: 0, UK: 0 };
+      spawnCurrents();
+      spawnCod(11);
+      startTime = performance.now();
+      lastFrame = startTime;
+      gameOver = false;
+      winnerText = "";
+      updateHud(GAME_DURATION);
+    }
+
+    function updateHud(remSec) {
+      scoreISEl.textContent = scores.IS;
+      scoreUKEl.textContent = scores.UK;
+      timerEl.textContent = Math.max(0, Math.ceil(remSec));
+      const now = performance.now();
+      if (gameOver) {
+        statusBadge.textContent = "狀態：回合結束";
+      } else if (player.frozenUntil > now) {
+        const left = ((player.frozenUntil - now) / 1000).toFixed(1);
+        statusBadge.textContent = `❄️ 寒流定住 ${left}s`;
+      } else if (player.driftingArctic) {
+        statusBadge.textContent = "🔥 暖流推送至北冰洋！";
+      } else {
+        statusBadge.textContent = "狀態：航行中";
+      }
+    }
+
+    function applyCurrentEffects(ship, now, dt) {
+      if (ship.cooldown > 0) ship.cooldown -= dt;
+
+      // 若正在被暖流飄往北冰洋
+      if (ship.driftingArctic) {
+        ship.y -= 175 * dt;
+        ship.x += Math.sin(now * 0.012) * 55 * dt;
+        ship.driftTimer -= dt;
+        if (ship.y <= ARCTIC_Y + 18) {
+          ship.y = ARCTIC_Y + 18;
+        }
+        if (ship.driftTimer <= 0) {
+          ship.driftingArctic = false;
+          // 扣除 1 分作為北冰洋漂流代價（最低 0）
+          scores[ship.side] = Math.max(0, scores[ship.side] - 1);
+          ship.y = EEZ_Y + 95;
+        }
+        return;
+      }
+
+      if (ship.frozenUntil > now) return;
+
+      for (const c of currents) {
+        const hit =
+          ship.x + ship.r * 0.6 > c.x &&
+          ship.x - ship.r * 0.6 < c.x + c.w &&
+          ship.y + ship.r * 0.6 > c.y &&
+          ship.y - ship.r * 0.6 < c.y + c.h;
+
+        if (hit && ship.cooldown <= 0) {
+          if (c.type === "cold") {
+            ship.frozenUntil = now + 5000; // 撞上寒流定住 5 秒
+            ship.cooldown = 5.4;
+          } else if (c.type === "warm") {
+            ship.driftingArctic = true; // 撞上暖流飄到北冰洋
+            ship.driftTimer = 2.2;
+            ship.cooldown = 3.2;
+          }
+          break;
+        }
+      }
+    }
+
+    function updateShip(ship, now, dt) {
+      applyCurrentEffects(ship, now, dt);
+
+      if (ship.frozenUntil > now || ship.driftingArctic) return;
+
+      if (ship.isPlayer) {
+        let dx = 0, dy = 0;
+        if (keys["arrowleft"] || keys["a"]) dx -= 1;
+        if (keys["arrowright"] || keys["d"]) dx += 1;
+        if (keys["arrowup"] || keys["w"]) dy -= 1;
+        if (keys["arrowdown"] || keys["s"]) dy += 1;
+        if (dx && dy) { dx *= Math.SQRT1_2; dy *= Math.SQRT1_2; }
+        ship.x += dx * ship.speed * dt;
+        ship.y += dy * ship.speed * dt;
+      } else {
+        // 簡單 AI：找最近且不在北冰洋的鱈魚，避開寒流
+        let target = codList[0];
+        let bestDist = Infinity;
+        for (const cod of codList) {
+          const d = Math.hypot(cod.x - ship.x, cod.y - ship.y);
+          if (d < bestDist) { bestDist = d; target = cod; }
+        }
+        if (target) {
+          let angle = Math.atan2(target.y - ship.y, target.x - ship.x);
+          for (const c of currents) {
+            if (c.type === "cold") {
+              const cx = c.x + c.w / 2, cy = c.y + c.h / 2;
+              const dist = Math.hypot(cx - ship.x, cy - ship.y);
+              if (dist < 115) angle += Math.PI * 0.65;
+            }
+          }
+          ship.x += Math.cos(angle) * (ship.speed * 0.72) * dt;
+          ship.y += Math.sin(angle) * (ship.speed * 0.72) * dt;
+        }
+      }
+
+      ship.x = Math.max(ship.r + 8, Math.min(canvas.width - ship.r - 8, ship.x));
+      ship.y = Math.max(ARCTIC_Y + ship.r, Math.min(canvas.height - ship.r - 8, ship.y));
+    }
+
+    function update(now) {
+      const dt = Math.min(0.05, (now - lastFrame) / 1000);
+      lastFrame = now;
+
+      const elapsed = (now - startTime) / 1000;
+      const rem = GAME_DURATION - elapsed;
+
+      if (!gameOver && rem <= 0) {
+        gameOver = true;
+        if (scores.IS > scores.UK) winnerText = "🇮🇸 冰島守住 200 海里鱈魚場，獲勝！";
+        else if (scores.UK > scores.IS) winnerText = "🇬🇧 英國遠洋拖網船隊奪得較多漁獲！";
+        else winnerText = "🤝 雙方平手，進入外交談判！";
+      }
+
+      if (!gameOver) {
+        // 海流緩慢漂移
+        for (const c of currents) {
+          c.x += c.vx * dt;
+          if (c.x < 40 || c.x + c.w > canvas.width - 40) c.vx *= -1;
+        }
+
+        // 鱈魚游動
+        for (const cod of codList) {
+          cod.x += cod.vx * dt;
+          cod.y += cod.vy * dt;
+          cod.phase += dt * 4;
+          if (cod.x < 50 || cod.x > canvas.width - 50) cod.vx *= -1;
+          if (cod.y < EEZ_Y + 25 || cod.y > canvas.height - 35) cod.vy *= -1;
+        }
+
+        updateShip(player, now, dt);
+        updateShip(ai, now, dt);
+
+        // 捕獲鱈魚
+        for (let i = codList.length - 1; i >= 0; i--) {
+          const cod = codList[i];
+          for (const ship of [player, ai]) {
+            if (ship.frozenUntil > now) continue;
+            if (Math.hypot(cod.x - ship.x, cod.y - ship.y) < ship.r + 16) {
+              scores[ship.side] += cod.value;
+              codList[i] = makeSingleCod();
+              break;
+            }
+          }
+        }
+      }
+
+      render(now);
+      updateHud(rem);
+      requestAnimationFrame(update);
+    }
+
+    function drawShip(ship, now) {
+      ctx.save();
+      ctx.translate(ship.x, ship.y);
+
+      // 船體
+      ctx.beginPath();
+      ctx.moveTo(0, -22);
+      ctx.lineTo(16, 16);
+      ctx.lineTo(0, 10);
+      ctx.lineTo(-16, 16);
+      ctx.closePath();
+      ctx.fillStyle = ship.side === "IS" ? "#38bdf8" : "#f87171";
+      ctx.fill();
+      ctx.lineWidth = ship.isPlayer ? 3 : 1.5;
+      ctx.strokeStyle = ship.isPlayer ? "#fef08a" : "#ffffff";
+      ctx.stroke();
+
+      // 冰封特效
+      if (ship.frozenUntil > now) {
+        const left = ((ship.frozenUntil - now) / 1000).toFixed(1);
+        ctx.fillStyle = "rgba(123, 227, 255, 0.45)";
+        ctx.beginPath();
+        ctx.arc(0, 0, 26, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#e0f7ff";
+        ctx.font = "bold 13px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(`❄️ ${left}s`, 0, -32);
+      } else if (ship.driftingArctic) {
+        ctx.fillStyle = "#ff9e7d";
+        ctx.font = "bold 13px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("↑ 北冰洋漂流", 0, -32);
+      }
+
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 11px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(ship.isPlayer ? `你(${ship.side})` : `AI(${ship.side})`, 0, 31);
+      ctx.restore();
+    }
+
+    function render(now) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // 北冰洋區
+      ctx.fillStyle = "rgba(186, 230, 253, 0.14)";
+      ctx.fillRect(0, 0, canvas.width, ARCTIC_Y);
+      ctx.strokeStyle = "rgba(186, 230, 253, 0.45)";
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.moveTo(0, ARCTIC_Y);
+      ctx.lineTo(canvas.width, ARCTIC_Y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = "#bae6fd";
+      ctx.font = "bold 14px sans-serif";
+      ctx.fillText("🧊 北冰洋漂流區（暖流推送終點・扣除 1 分後返回漁場）", 18, 34);
+
+      // 200 海里專屬經濟區標線
+      ctx.strokeStyle = "rgba(255, 209, 102, 0.45)";
+      ctx.setLineDash([5, 7]);
+      ctx.beginPath();
+      ctx.moveTo(0, EEZ_Y);
+      ctx.lineTo(canvas.width, EEZ_Y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = "#ffd166";
+      ctx.font = "13px sans-serif";
+      ctx.fillText("── 200 海里專屬經濟區（EEZ）示意線 ──", 18, EEZ_Y - 8);
+
+      // 洋流區
+      for (const c of currents) {
+        const isCold = c.type === "cold";
+        ctx.fillStyle = isCold ? "rgba(56, 189, 248, 0.22)" : "rgba(255, 123, 84, 0.24)";
+        ctx.strokeStyle = isCold ? "#7be3ff" : "#ff7b54";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(c.x, c.y, c.w, c.h, 14);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = isCold ? "#a5f3fc" : "#fed7aa";
+        ctx.font = "bold 14px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(isCold ? "❄️ 寒流（定住5s）" : "🔥 暖流（飄北冰洋）", c.x + c.w / 2, c.y + c.h / 2 + 5);
+      }
+
+      // 鱈魚群
+      for (const cod of codList) {
+        ctx.save();
+        ctx.translate(cod.x, cod.y);
+        ctx.rotate(Math.sin(cod.phase) * 0.15);
+        ctx.fillStyle = cod.value === 3 ? "#ffd166" : "#f8fafc";
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 14, 7, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(-12, 0);
+        ctx.lineTo(-20, -7);
+        ctx.lineTo(-20, 7);
+        ctx.closePath();
+        ctx.fill();
+        if (cod.value === 3) {
+          ctx.fillStyle = "#1e293b";
+          ctx.font = "bold 10px sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText("3x", 2, 3);
+        }
+        ctx.restore();
+      }
+
+      drawShip(ai, now);
+      drawShip(player, now);
+
+      if (gameOver) {
+        ctx.fillStyle = "rgba(4, 12, 22, 0.78)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 34px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(winnerText, canvas.width / 2, canvas.height / 2 - 18);
+        ctx.fillStyle = "#cbd5e1";
+        ctx.font = "18px sans-serif";
+        ctx.fillText(`最終比數：冰島 ${scores.IS} ： 英國 ${scores.UK}（按「重新開始」再來一局）`, canvas.width / 2, canvas.height / 2 + 26);
+      }
+    }
+
+    restartBtn.addEventListener("click", initGame);
+    sideSelect.addEventListener("change", initGame);
+
+    initGame();
+    requestAnimationFrame(update);
+  </script>
+</body>
+</html>
