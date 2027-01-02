@@ -182,3 +182,21 @@
       const maxR = 42, dist = Math.hypot(dx, dy);
       if (dist > maxR) { dx = dx / dist * maxR; dy = dy / dist * maxR; }
       joy.dx = dx / maxR; joy.dy = dy / maxR;
+const sprites = { map: null, iceland: null, uk: null };
+const statusText = { map: 'loading', iceland: 'loading', uk: 'loading' };
+
+function loadJpg(key, file) {
+  const img = new Image();
+  img.onload = () => {
+    sprites[key] = img;
+    statusText[key] = `OK(${img.naturalWidth}x${img.naturalHeight})`;
+  };
+  img.onerror = () => {
+    statusText[key] = 'ERR';
+  };
+  img.src = `./${file}?t=${Date.now()}`;
+}
+
+loadJpg('map', 'map.jpg');
+loadJpg('iceland', 'iceland.jpg');
+loadJpg('uk', 'uk.jpg');
