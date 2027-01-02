@@ -459,12 +459,3 @@
   </script>
 </body>
 </html>
-function loadAsset(key, file) {
-  const img = new Image();
-  img.onload = () => { sprites[key] = img; };
-  img.onerror = () => {
-    console.warn('載入失敗：', file);
-    sprites[key] = null;
-  };
-  img.src = `./${file}?v=5`;
-}
