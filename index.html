@@ -90,7 +90,7 @@
     <div class="card">
       <h1 id="overlayTitle">鱈魚戰爭：冰島洋流大亂鬥</h1>
       <p id="overlayDesc">搶奪海上鱈魚得分！上方 <strong>12% 為北冰洋凍死線</strong>，進入即淘汰。</p>
-      <p>❄️ <strong>寒流</strong>：定住 5 秒｜🔥 <strong>暖流</strong>：強力推向北冰洋</p>
+      <p>❄️ <strong>寒流</strong>：定住 5 秒｜🔥 <strong>暖流</strong>：推向北冰洋（不擋魚）</p>
       <p>操作：平板觸控搖桿 / 鍵盤 WASD（雙人時英國用方向鍵）</p>
       <button class="btn-primary" id="btnStart" type="button">開始搶鱈魚</button>
     </div>
@@ -104,7 +104,7 @@
 
     const ARCTIC_RATIO = 0.12;
     const GAME_SECONDS = 60;
-    const CACHE_VER = 'v13';
+    const CACHE_VER = 'v14';
 
     const sprites = { map: null, iceland: null, uk: null, cod: null };
 
@@ -136,14 +136,15 @@
     window.addEventListener('resize', resize);
     resize();
 
+    // 縮小領土判定，確保挪威海與冰島周邊海域能正常生魚與補魚
     function getLandZones() {
       return [
-        { cx: W * 0.34, cy: H * 0.31, rx: W * 0.13, ry: H * 0.11 },
-        { cx: W * 0.87, cy: H * 0.84, rx: W * 0.13, ry: H * 0.14 }
+        { cx: W * 0.34, cy: H * 0.31, rx: W * 0.085, ry: H * 0.075 },
+        { cx: W * 0.89, cy: H * 0.86, rx: W * 0.09,  ry: H * 0.10 }
       ];
     }
 
-    function isOnLand(x, y, pad = 16) {
+    function isOnLand(x, y, pad = 6) {
       for (const z of getLandZones()) {
         const dx = (x - z.cx) / (z.rx + pad);
         const dy = (y - z.cy) / (z.ry + pad);
@@ -157,7 +158,7 @@
     const joyKnob = document.getElementById('joyKnob');
     if (isTouchDevice) joyPad.style.display = 'block';
 
-    let vsAI = true, running = false, timeLeft = GAME_SECONDS, lastTs = 0;
+    let vsAI = true, running = false, timeLeft = GAME_SECONDS, lastTs = 0, spawnGrace = 0;
     const keys = {};
     window.addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; });
     window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
@@ -186,65 +187,60 @@
     joyPad.addEventListener('pointercancel', e => { if (e.pointerId === joy.id) resetJoy(); });
 
     function makeBall(name, key, x, y, color) {
-      return { name, key, x, y, vx: 0, vy: 0, r: 34, color, score: 0, frozen: 0, warmPush: 0, alive: true, cdCold: 0 };
+      return { name, key, x, y, vx: 0, vy: 0, r: 32, color, score: 0, frozen: 0, warmPush: 0, alive: true, cdCold: 0 };
     }
 
-    let ice = makeBall('冰島', 'iceland', W * 0.22, H * 0.62, '#1d4ed8');
-    let uk  = makeBall('英國', 'uk',      W * 0.66, H * 0.64, '#dc2626');
+    let ice = makeBall('冰島', 'iceland', W * 0.25, H * 0.66, '#1d4ed8');
+    let uk  = makeBall('英國', 'uk',      W * 0.68, H * 0.68, '#dc2626');
     let cods = [];
     let streams = [];
 
-    // 參考海流圖的曲線分支（避開冰島與英國領土）
     function buildStreams() {
       const p = (ax, ay, bx, by, cx, cy) => ({ x: W * ax, y: H * ay, cx: W * bx, cy: H * by, ex: W * cx, ey: H * cy });
       streams = [
-        // 暖流：從右下北大西洋往冰島南側與東側分流，再往北推向北冰洋
-        { type: 'warm', speed: 0.24, pts: [p(0.56, 0.96, 0.54, 0.72, 0.45, 0.56)], phase: 0.1 },
-        { type: 'warm', speed: 0.22, pts: [p(0.45, 0.56, 0.56, 0.52, 0.66, 0.34)], phase: 0.4 },
-        { type: 'warm', speed: 0.20, pts: [p(0.66, 0.34, 0.64, 0.22, 0.56, ARCTIC_RATIO + 0.02)], phase: 0.7 },
-        // 寒流：從北冰洋邊緣與西側繞向冰島
-        { type: 'cold', speed: 0.23, pts: [p(0.12, ARCTIC_RATIO + 0.03, 0.10, 0.36, 0.16, 0.54)], phase: 0.2 },
-        { type: 'cold', speed: 0.21, pts: [p(0.16, 0.54, 0.26, 0.66, 0.38, 0.74)], phase: 0.55 },
-        { type: 'cold', speed: 0.22, pts: [p(0.50, ARCTIC_RATIO + 0.03, 0.52, 0.26, 0.55, 0.44)], phase: 0.8 }
+        // 暖流：從右下往冰島南側與挪威海分流（不封鎖捕魚）
+        { type: 'warm', speed: 0.22, pts: [p(0.56, 0.96, 0.54, 0.74, 0.45, 0.58)], phase: 0.1 },
+        { type: 'warm', speed: 0.20, pts: [p(0.45, 0.58, 0.57, 0.54, 0.67, 0.36)], phase: 0.4 },
+        { type: 'warm', speed: 0.18, pts: [p(0.67, 0.36, 0.65, 0.23, 0.57, ARCTIC_RATIO + 0.02)], phase: 0.7 },
+        // 寒流：從北冰洋邊緣與西側繞向冰島（起點避開開局出生點）
+        { type: 'cold', speed: 0.22, pts: [p(0.10, ARCTIC_RATIO + 0.04, 0.08, 0.36, 0.13, 0.50)], phase: 0.2 },
+        { type: 'cold', speed: 0.20, pts: [p(0.13, 0.50, 0.24, 0.74, 0.38, 0.82)], phase: 0.55 },
+        { type: 'cold', speed: 0.21, pts: [p(0.50, ARCTIC_RATIO + 0.04, 0.51, 0.25, 0.52, 0.40)], phase: 0.8 }
       ];
     }
 
     function quadPoint(s, t) {
       const { x, y, cx, cy, ex, ey } = s.pts[0];
       const u = 1 - t;
-      return {
-        x: u * u * x + 2 * u * t * cx + t * t * ex,
-        y: u * u * y + 2 * u * t * cy + t * t * ey
-      };
+      return { x: u * u * x + 2 * u * t * cx + t * t * ex, y: u * u * y + 2 * u * t * cy + t * t * ey };
     }
 
     function quadTangent(s, t) {
       const { x, y, cx, cy, ex, ey } = s.pts[0];
-      const dx = 2 * (1 - t) * (cx - x) + 2 * t * (ex - cx);
-      const dy = 2 * (1 - t) * (cy - y) + 2 * t * (ey - cy);
-      return Math.atan2(dy, dx);
+      return Math.atan2(2 * (1 - t) * (cy - y) + 2 * t * (ey - cy), 2 * (1 - t) * (cx - x) + 2 * t * (ex - cx));
     }
 
     function spawnSeaCod() {
-      const minY = H * (ARCTIC_RATIO + 0.09);
-      const maxY = H - 48;
-      for (let i = 0; i < 50; i++) {
-        const x = 48 + Math.random() * Math.max(80, W - 96);
+      const minY = H * (ARCTIC_RATIO + 0.10);
+      const maxY = H - 56;
+      for (let i = 0; i < 60; i++) {
+        const x = 52 + Math.random() * Math.max(80, W - 104);
         const y = minY + Math.random() * Math.max(60, maxY - minY);
-        if (!isOnLand(x, y, 26)) {
-          return { x, y, vx: (Math.random() - 0.5) * 28, vy: (Math.random() - 0.5) * 20, r: 16, bob: Math.random() * Math.PI * 2 };
+        if (!isOnLand(x, y, 8)) {
+          return { x, y, vx: (Math.random() - 0.5) * 24, vy: (Math.random() - 0.5) * 18, r: 20, bob: Math.random() * Math.PI * 2 };
         }
       }
-      return { x: W * 0.25, y: H * 0.62, vx: 0, vy: 0, r: 16, bob: 0 };
+      return { x: W * 0.5, y: H * 0.56, vx: 0, vy: 0, r: 20, bob: 0 };
     }
 
     function resetGame() {
-      ice = makeBall('冰島', 'iceland', W * 0.22, H * 0.66, '#1d4ed8');
-      uk  = makeBall('英國', 'uk',      W * 0.64, H * 0.66, '#dc2626');
-      cods = Array.from({ length: 7 }, spawnSeaCod);
+      ice = makeBall('冰島', 'iceland', W * 0.26, H * 0.66, '#1d4ed8');
+      uk  = makeBall('英國', 'uk',      W * 0.68, H * 0.68, '#dc2626');
+      cods = Array.from({ length: 8 }, spawnSeaCod);
       buildStreams();
       resetJoy();
       timeLeft = GAME_SECONDS;
+      spawnGrace = 1.5; // 開局 1.5 秒保護，避免一進場就凍住
       document.getElementById('scoreIce').textContent = '0';
       document.getElementById('scoreUK').textContent = '0';
       document.getElementById('timeLeft').textContent = String(timeLeft);
@@ -255,32 +251,21 @@
       for (const s of streams) {
         const { x, y, cx, cy, ex, ey } = s.pts[0];
         const isCold = s.type === 'cold';
-
         ctx.save();
-        ctx.strokeStyle = isCold ? 'rgba(56, 189, 248, 0.55)' : 'rgba(251, 113, 133, 0.62)';
-        ctx.lineWidth = 10;
+        ctx.strokeStyle = isCold ? 'rgba(56, 189, 248, 0.52)' : 'rgba(251, 113, 133, 0.55)';
+        ctx.lineWidth = 9;
         ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.quadraticCurveTo(cx, cy, ex, ey);
-        ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(cx, cy, ex, ey); ctx.stroke();
 
-        // 流動箭頭／光點
         s.phase = (s.phase + s.speed * dt) % 1;
         for (let k = 0; k < 3; k++) {
           const t = (s.phase + k / 3) % 1;
           const pt = quadPoint(s, t);
           const ang = quadTangent(s, t);
           ctx.save();
-          ctx.translate(pt.x, pt.y);
-          ctx.rotate(ang);
+          ctx.translate(pt.x, pt.y); ctx.rotate(ang);
           ctx.fillStyle = isCold ? '#e0f2fe' : '#ffe4e6';
-          ctx.beginPath();
-          ctx.moveTo(11, 0);
-          ctx.lineTo(-7, -7);
-          ctx.lineTo(-7, 7);
-          ctx.closePath();
-          ctx.fill();
+          ctx.beginPath(); ctx.moveTo(10, 0); ctx.lineTo(-6, -6); ctx.lineTo(-6, 6); ctx.closePath(); ctx.fill();
           ctx.restore();
         }
         ctx.restore();
@@ -293,7 +278,7 @@
       ctx.save();
       ctx.translate(b.x, b.y);
       if (b.frozen > 0) {
-        ctx.fillStyle = 'rgba(103, 232, 249, 0.38)';
+        ctx.fillStyle = 'rgba(103, 232, 249, 0.36)';
         ctx.beginPath(); ctx.arc(0, 0, b.r + 8, 0, Math.PI * 2); ctx.fill();
       }
       if (img && img.naturalWidth > 0) {
@@ -317,35 +302,39 @@
       if (!b.alive) return;
       b.cdCold = Math.max(0, b.cdCold - dt);
       b.warmPush = Math.max(0, b.warmPush - dt);
+      spawnGrace = Math.max(0, spawnGrace - dt);
 
       if (b.frozen > 0) {
         b.frozen = Math.max(0, b.frozen - dt);
         b.vx *= 0.85; b.vy *= 0.85;
       } else {
-        b.vx += inputX * 520 * dt;
-        b.vy += inputY * 520 * dt;
+        b.vx += inputX * 560 * dt;
+        b.vy += inputY * 560 * dt;
       }
 
-      // 曲線洋流影響
-      for (const s of streams) {
-        for (let t = 0.1; t <= 0.9; t += 0.2) {
-          const pt = quadPoint(s, t);
-          if (Math.hypot(b.x - pt.x, b.y - pt.y) < b.r + 24) {
-            const ang = quadTangent(s, t);
-            if (s.type === 'cold' && b.cdCold <= 0 && b.frozen <= 0) {
-              b.frozen = 5.0; b.cdCold = 6.0; b.vx = 0; b.vy = 0;
-            } else if (s.type === 'warm') {
-              b.warmPush = 0.6;
-              b.vx += Math.cos(ang) * 34;
-              b.vy += Math.sin(ang) * 34;
+      // 曲線洋流影響（僅推人/定身，不擋捕魚）
+      if (spawnGrace <= 0) {
+        for (const s of streams) {
+          for (let t = 0.15; t <= 0.85; t += 0.23) {
+            const pt = quadPoint(s, t);
+            const dist = Math.hypot(b.x - pt.x, b.y - pt.y);
+            if (s.type === 'cold' && dist < b.r + 12 && b.cdCold <= 0 && b.frozen <= 0) {
+              b.frozen = 5.0; b.cdCold = 7.0; b.vx = 0; b.vy = 0;
+              break;
             }
-            break;
+            if (s.type === 'warm' && dist < b.r + 22) {
+              const ang = quadTangent(s, t);
+              b.warmPush = 0.45;
+              b.vx += Math.cos(ang) * 140 * dt;
+              b.vy += Math.sin(ang) * 140 * dt;
+              break;
+            }
           }
         }
       }
 
       b.x += b.vx * dt; b.y += b.vy * dt;
-      b.vx *= 0.92; b.vy *= 0.92;
+      b.vx *= 0.91; b.vy *= 0.91;
       b.x = Math.max(b.r, Math.min(W - b.r, b.x));
       b.y = Math.min(H - b.r, b.y);
 
@@ -410,21 +399,21 @@
         updateBall(ice, ix, iy, dt);
         updateBall(uk, ux, uy, dt);
 
-        // 鱈魚嚴格留在北冰洋線以下與海上
+        // 鱈魚只在北冰洋線以下與海上游動
         for (const f of cods) {
           f.bob += dt * 4;
           const nx = f.x + f.vx * dt;
           const ny = f.y + f.vy * dt;
-          if (nx < 40 || nx > W - 40 || isOnLand(nx, f.y, 20)) f.vx *= -1; else f.x = nx;
-          if (ny < arcticH + 34 || ny > H - 40 || isOnLand(f.x, ny, 20)) f.vy *= -1; else f.y = ny;
+          if (nx < 44 || nx > W - 44 || isOnLand(nx, f.y, 4)) f.vx *= -1; else f.x = nx;
+          if (ny < arcticH + 36 || ny > H - 44 || isOnLand(f.x, ny, 4)) f.vy *= -1; else f.y = ny;
         }
 
         for (let i = cods.length - 1; i >= 0; i--) {
           const f = cods[i];
-          if (ice.alive && Math.hypot(ice.x - f.x, ice.y - f.y) < ice.r + f.r) {
+          if (ice.alive && Math.hypot(ice.x - f.x, ice.y - f.y) < ice.r + f.r + 10) {
             ice.score++; document.getElementById('scoreIce').textContent = String(ice.score);
             cods[i] = spawnSeaCod();
-          } else if (uk.alive && Math.hypot(uk.x - f.x, uk.y - f.y) < uk.r + f.r) {
+          } else if (uk.alive && Math.hypot(uk.x - f.x, uk.y - f.y) < uk.r + f.r + 10) {
             uk.score++; document.getElementById('scoreUK').textContent = String(uk.score);
             cods[i] = spawnSeaCod();
           }
