@@ -14,7 +14,6 @@
     }
     #gameCanvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
 
-    /* 頂部 HUD */
     .hud {
       position: fixed; top: 10px; left: 10px; right: 10px;
       display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
@@ -36,7 +35,6 @@
     }
     button:active { transform: scale(0.96); }
 
-    /* 警告橫幅 */
     #alertBanner {
       position: fixed; top: 58px; left: 50%; transform: translateX(-50%);
       background: rgba(185, 28, 28, 0.92); color: #fff; font-weight: 700;
@@ -44,7 +42,6 @@
       display: none; z-index: 12; pointer-events: none;
     }
 
-    /* 平板觸控搖桿 */
     #joyPad {
       position: fixed; left: 22px; bottom: 22px; width: 126px; height: 126px;
       border-radius: 50%; background: rgba(15, 23, 42, 0.48);
@@ -57,7 +54,6 @@
       pointer-events: none;
     }
 
-    /* 結算／開始遮罩 */
     .overlay {
       position: fixed; inset: 0; background: rgba(2, 6, 23, 0.76);
       display: flex; align-items: center; justify-content: center; z-index: 30; padding: 16px;
@@ -88,13 +84,12 @@
   </div>
 
   <div id="alertBanner">⚠️ 警告：接近北冰洋凍死線！</div>
-
   <div id="joyPad"><div id="joyKnob"></div></div>
 
   <div class="overlay" id="overlay">
     <div class="card">
       <h1 id="overlayTitle">鱈魚戰爭：冰島洋流大亂鬥</h1>
-      <p id="overlayDesc">搶奪鱈魚得分！上方 <strong>12% 為北冰洋凍死線</strong>，自己跑進去或被暖流推上去都會淘汰。</p>
+      <p id="overlayDesc">搶奪海上鱈魚得分！上方 <strong>12% 為北冰洋凍死線</strong>，進入即淘汰。</p>
       <p>❄️ <strong>寒流箭頭</strong>：定住 5 秒｜🔥 <strong>暖流箭頭</strong>：強力往上推向北冰洋</p>
       <p>操作：平板觸控搖桿 / 鍵盤 WASD（雙人時英國用方向鍵）</p>
       <button class="btn-primary" id="btnStart" type="button">開始搶鱈魚</button>
@@ -109,26 +104,20 @@
 
     const ARCTIC_RATIO = 0.12;
     const GAME_SECONDS = 60;
-    const CACHE_VER = 'v11';
+    const CACHE_VER = 'v12';
 
-    // 圖片載入（含可愛地圖 map 與可愛鱈魚 cod）
     const sprites = { map: null, iceland: null, uk: null, cod: null };
-    const assetStatus = { map: 'loading', iceland: 'loading', uk: 'loading', cod: 'loading' };
 
     function loadAssetWithFallback(key, candidates) {
       let idx = 0;
       function tryNext() {
         if (idx >= candidates.length) {
-          assetStatus[key] = 'fail';
           sprites[key] = null;
           return;
         }
         const file = candidates[idx++];
         const img = new Image();
-        img.onload = () => {
-          sprites[key] = img;
-          assetStatus[key] = `ok:${file}`;
-        };
+        img.onload = () => { sprites[key] = img; };
         img.onerror = tryNext;
         img.src = `./${file}?${CACHE_VER}`;
       }
@@ -152,6 +141,25 @@
     window.addEventListener('resize', resize);
     resize();
 
+    // 領土避開區（對應可愛地圖中冰島與英國的大致位置，避免魚與洋流落在陸地上）
+    function getLandZones() {
+      return [
+        // 冰島本島
+        { cx: W * 0.34, cy: H * 0.31, rx: W * 0.13, ry: H * 0.11 },
+        // 英國／蘇格蘭右下角
+        { cx: W * 0.87, cy: H * 0.84, rx: W * 0.13, ry: H * 0.14 }
+      ];
+    }
+
+    function isOnLand(x, y, pad = 16) {
+      for (const z of getLandZones()) {
+        const dx = (x - z.cx) / (z.rx + pad);
+        const dy = (y - z.cy) / (z.ry + pad);
+        if (dx * dx + dy * dy <= 1) return true;
+      }
+      return false;
+    }
+
     const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
     const joyPad = document.getElementById('joyPad');
     const joyKnob = document.getElementById('joyKnob');
@@ -166,78 +174,75 @@
     window.addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; });
     window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
 
-    // 觸控搖桿
     const joy = { active: false, id: null, dx: 0, dy: 0 };
     function resetJoy() {
-      joy.active = false;
-      joy.id = null;
-      joy.dx = 0;
-      joy.dy = 0;
+      joy.active = false; joy.id = null; joy.dx = 0; joy.dy = 0;
       joyKnob.style.transform = 'translate(0px, 0px)';
     }
     function updateJoy(e) {
       const r = joyPad.getBoundingClientRect();
-      const cx = r.left + r.width / 2;
-      const cy = r.top + r.height / 2;
-      let dx = e.clientX - cx;
-      let dy = e.clientY - cy;
-      const maxR = 42;
-      const dist = Math.hypot(dx, dy);
-      if (dist > maxR) {
-        dx = dx / dist * maxR;
-        dy = dy / dist * maxR;
-      }
-      joy.dx = dx / maxR;
-      joy.dy = dy / maxR;
+      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      let dx = e.clientX - cx, dy = e.clientY - cy;
+      const maxR = 42, dist = Math.hypot(dx, dy);
+      if (dist > maxR) { dx = dx / dist * maxR; dy = dy / dist * maxR; }
+      joy.dx = dx / maxR; joy.dy = dy / maxR;
       joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
     }
     joyPad.addEventListener('pointerdown', e => {
-      joy.active = true;
-      joy.id = e.pointerId;
+      joy.active = true; joy.id = e.pointerId;
       try { joyPad.setPointerCapture(e.pointerId); } catch (_) {}
       updateJoy(e);
     });
-    joyPad.addEventListener('pointermove', e => {
-      if (joy.active && e.pointerId === joy.id) updateJoy(e);
-    });
+    joyPad.addEventListener('pointermove', e => { if (joy.active && e.pointerId === joy.id) updateJoy(e); });
     joyPad.addEventListener('pointerup', e => { if (e.pointerId === joy.id) resetJoy(); });
     joyPad.addEventListener('pointercancel', e => { if (e.pointerId === joy.id) resetJoy(); });
 
     function makeBall(name, key, x, y, color) {
       return {
-        name, key, x, y, vx: 0, vy: 0, r: 30, color,
+        name, key, x, y, vx: 0, vy: 0, r: 34, color,
         score: 0, frozen: 0, warmPush: 0, alive: true, cdCold: 0, cdWarm: 0
       };
     }
 
-    let ice = makeBall('冰島', 'iceland', W * 0.35, H * 0.58, '#1d4ed8');
-    let uk  = makeBall('英國', 'uk',      W * 0.68, H * 0.68, '#dc2626');
+    let ice = makeBall('冰島', 'iceland', W * 0.22, H * 0.62, '#1d4ed8');
+    let uk  = makeBall('英國', 'uk',      W * 0.66, H * 0.64, '#dc2626');
     let cods = [];
     let currents = [];
 
-    function spawnCod() {
+    function spawnSeaCod() {
       const topSafe = H * (ARCTIC_RATIO + 0.08);
-      return {
-        x: 50 + Math.random() * Math.max(100, W - 100),
-        y: topSafe + Math.random() * Math.max(100, H - topSafe - 60),
-        r: 16,
-        bob: Math.random() * Math.PI * 2
-      };
+      for (let attempt = 0; attempt < 40; attempt++) {
+        const x = 48 + Math.random() * Math.max(80, W - 96);
+        const y = topSafe + Math.random() * Math.max(80, H - topSafe - 56);
+        if (!isOnLand(x, y, 24)) {
+          return {
+            x, y,
+            vx: (Math.random() - 0.5) * 32,
+            vy: (Math.random() - 0.5) * 24,
+            r: 16,
+            bob: Math.random() * Math.PI * 2
+          };
+        }
+      }
+      return { x: W * 0.5, y: H * 0.55, vx: 0, vy: 0, r: 16, bob: 0 };
     }
 
+    // 洋流放在海域航道上，且會持續流動（寒流往下／斜下，暖流往上）
     function initCurrents() {
+      const topMin = H * (ARCTIC_RATIO + 0.06);
+      const botMax = H - 36;
       currents = [
-        { type: 'cold', x: W * 0.25, y: H * 0.38, angle: -Math.PI * 0.65, len: 92 },
-        { type: 'cold', x: W * 0.72, y: H * 0.44, angle: -Math.PI * 0.35, len: 92 },
-        { type: 'warm', x: W * 0.48, y: H * 0.74, angle: -Math.PI * 0.5,  len: 118 },
-        { type: 'warm', x: W * 0.80, y: H * 0.78, angle: -Math.PI * 0.55, len: 110 }
+        { type: 'cold', x: W * 0.14, y: H * 0.34, angle: Math.PI * 0.5,  speed: 68, len: 88, minY: topMin, maxY: botMax },
+        { type: 'cold', x: W * 0.56, y: H * 0.30, angle: Math.PI * 0.5,  speed: 74, len: 92, minY: topMin, maxY: botMax },
+        { type: 'warm', x: W * 0.44, y: H * 0.76, angle: -Math.PI * 0.5, speed: 78, len: 105, minY: topMin, maxY: botMax },
+        { type: 'warm', x: W * 0.70, y: H * 0.80, angle: -Math.PI * 0.52, speed: 72, len: 100, minY: topMin, maxY: botMax }
       ];
     }
 
     function resetGame() {
-      ice = makeBall('冰島', 'iceland', W * 0.35, H * 0.60, '#1d4ed8');
-      uk  = makeBall('英國', 'uk',      W * 0.68, H * 0.70, '#dc2626');
-      cods = Array.from({ length: 7 }, spawnCod);
+      ice = makeBall('冰島', 'iceland', W * 0.22, H * 0.62, '#1d4ed8');
+      uk  = makeBall('英國', 'uk',      W * 0.66, H * 0.64, '#dc2626');
+      cods = Array.from({ length: 7 }, spawnSeaCod);
       initCurrents();
       resetJoy();
       timeLeft = GAME_SECONDS;
@@ -247,78 +252,91 @@
       document.getElementById('alertBanner').style.display = 'none';
     }
 
-    function drawArrow(c, t) {
+    function updateCurrents(dt) {
+      for (const c of currents) {
+        c.x += Math.cos(c.angle) * c.speed * dt;
+        c.y += Math.sin(c.angle) * c.speed * dt;
+
+        // 若漂到領土上就橫向微調繞開，絕不留在領土
+        if (isOnLand(c.x, c.y, 18)) {
+          c.x += (c.x < W * 0.5 ? -1 : 1) * 90 * dt;
+        }
+
+        if (c.y > c.maxY) c.y = c.minY;
+        if (c.y < c.minY) c.y = c.maxY;
+        if (c.x < 30) c.x = W - 30;
+        if (c.x > W - 30) c.x = 30;
+      }
+    }
+
+    function drawArrow(c) {
       ctx.save();
       ctx.translate(c.x, c.y);
       ctx.rotate(c.angle);
-      const pulse = Math.sin(t * 0.005) * 6;
       const isCold = c.type === 'cold';
 
-      ctx.strokeStyle = isCold ? '#67e8f9' : '#fb7185';
-      ctx.fillStyle   = isCold ? 'rgba(34,211,238,0.88)' : 'rgba(244,63,94,0.88)';
+      ctx.strokeStyle = isCold ? '#38bdf8' : '#fb7185';
+      ctx.fillStyle   = isCold ? 'rgba(14,165,233,0.9)' : 'rgba(244,63,94,0.9)';
       ctx.lineWidth = 7;
       ctx.lineCap = 'round';
 
       ctx.beginPath();
-      ctx.moveTo(-c.len * 0.45 + pulse, 0);
-      ctx.lineTo(c.len * 0.35 + pulse, 0);
+      ctx.moveTo(-c.len * 0.45, 0);
+      ctx.lineTo(c.len * 0.35, 0);
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.moveTo(c.len * 0.55 + pulse, 0);
-      ctx.lineTo(c.len * 0.22 + pulse, -14);
-      ctx.lineTo(c.len * 0.22 + pulse, 14);
+      ctx.moveTo(c.len * 0.58, 0);
+      ctx.lineTo(c.len * 0.22, -14);
+      ctx.lineTo(c.len * 0.22, 14);
       ctx.closePath();
       ctx.fill();
 
       ctx.rotate(-c.angle);
       ctx.font = 'bold 12px sans-serif';
-      ctx.fillStyle = '#fff';
+      ctx.fillStyle = '#0f172a';
       ctx.textAlign = 'center';
-      ctx.fillText(isCold ? '❄️寒流' : '🔥暖流', 0, -20);
+      ctx.fillText(isCold ? '❄️寒流' : '🔥暖流', 0, -22);
       ctx.restore();
     }
 
+    // 國家球直接用圖片外觀（不再畫圓圈遮罩）
     function drawBall(b) {
       if (!b.alive) return;
       const img = sprites[b.key];
 
       ctx.save();
       ctx.translate(b.x, b.y);
-      ctx.beginPath();
-      ctx.arc(0, 0, b.r, 0, Math.PI * 2);
-      ctx.clip();
-
-      if (img && img.naturalWidth > 0) {
-        const drawR = b.r * 1.35;
-        ctx.drawImage(img, -drawR, -drawR, drawR * 2, drawR * 2);
-      } else {
-        ctx.fillStyle = b.color;
-        ctx.fillRect(-b.r, -b.r, b.r * 2, b.r * 2);
-      }
-      ctx.restore();
-
-      ctx.beginPath();
-      ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = b.frozen > 0 ? '#67e8f9' : '#f8fafc';
-      ctx.stroke();
 
       if (b.frozen > 0) {
-        ctx.fillStyle = 'rgba(103, 232, 249, 0.35)';
+        ctx.fillStyle = 'rgba(103, 232, 249, 0.38)';
         ctx.beginPath();
-        ctx.arc(b.x, b.y, b.r + 4, 0, Math.PI * 2);
+        ctx.arc(0, 0, b.r + 8, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = '#e0f2fe';
-        ctx.font = 'bold 13px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(`❄️ ${b.frozen.toFixed(1)}s`, b.x, b.y - b.r - 10);
-      } else if (b.warmPush > 0) {
-        ctx.fillStyle = '#fda4af';
-        ctx.font = 'bold 13px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('🔥 推向北冰洋!', b.x, b.y - b.r - 10);
       }
+
+      if (img && img.naturalWidth > 0) {
+        const size = b.r * 2.1;
+        ctx.drawImage(img, -size / 2, -size / 2, size, size);
+      } else {
+        ctx.fillStyle = b.color;
+        ctx.beginPath();
+        ctx.arc(0, 0, b.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      if (b.frozen > 0) {
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 13px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`❄️ ${b.frozen.toFixed(1)}s`, 0, -b.r - 12);
+      } else if (b.warmPush > 0) {
+        ctx.fillStyle = '#be123c';
+        ctx.font = 'bold 13px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('🔥 推向北冰洋!', 0, -b.r - 12);
+      }
+      ctx.restore();
     }
 
     function updateBall(b, inputX, inputY, dt) {
@@ -384,17 +402,15 @@
       const dt = Math.min((ts - lastTs) / 1000, 0.05);
       lastTs = ts;
 
-      // 可愛地圖背景
       if (sprites.map && sprites.map.naturalWidth > 0) {
         ctx.drawImage(sprites.map, 0, 0, W, H);
       } else {
-        ctx.fillStyle = '#38bdf8';
+        ctx.fillStyle = '#7dd3fc';
         ctx.fillRect(0, 0, W, H);
       }
 
-      // 北冰洋凍死線區域
       const arcticH = H * ARCTIC_RATIO;
-      ctx.fillStyle = 'rgba(224, 242, 254, 0.28)';
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.25)';
       ctx.fillRect(0, 0, W, arcticH);
       ctx.strokeStyle = '#bae6fd';
       ctx.setLineDash([8, 6]);
@@ -404,7 +420,8 @@
       ctx.font = 'bold 13px sans-serif';
       ctx.fillText('🧊 北冰洋凍死線（進入即淘汰）', 14, arcticH - 8);
 
-      currents.forEach(c => drawArrow(c, ts));
+      updateCurrents(dt);
+      currents.forEach(drawArrow);
 
       if (running) {
         timeLeft = Math.max(0, timeLeft - dt);
@@ -432,16 +449,27 @@
         updateBall(ice, ix, iy, dt);
         updateBall(uk, ux, uy, dt);
 
+        // 魚在海上游動，不跨入陸地或北冰洋
+        for (const f of cods) {
+          f.bob += dt * 4;
+          const nx = f.x + f.vx * dt;
+          const ny = f.y + f.vy * dt;
+          if (nx < 40 || nx > W - 40 || isOnLand(nx, f.y, 18)) f.vx *= -1;
+          else f.x = nx;
+          if (ny < arcticH + 26 || ny > H - 36 || isOnLand(f.x, ny, 18)) f.vy *= -1;
+          else f.y = ny;
+        }
+
         for (let i = cods.length - 1; i >= 0; i--) {
           const f = cods[i];
           if (ice.alive && Math.hypot(ice.x - f.x, ice.y - f.y) < ice.r + f.r) {
             ice.score++;
             document.getElementById('scoreIce').textContent = String(ice.score);
-            cods[i] = spawnCod();
+            cods[i] = spawnSeaCod();
           } else if (uk.alive && Math.hypot(uk.x - f.x, uk.y - f.y) < uk.r + f.r) {
             uk.score++;
             document.getElementById('scoreUK').textContent = String(uk.score);
-            cods[i] = spawnCod();
+            cods[i] = spawnSeaCod();
           }
         }
 
@@ -449,9 +477,7 @@
         document.getElementById('alertBanner').style.display = nearArctic ? 'block' : 'none';
       }
 
-      // 可愛鱈魚繪製（找不到 cod 圖時退回 🐟）
       for (const f of cods) {
-        f.bob += dt * 4;
         ctx.save();
         ctx.translate(f.x, f.y + Math.sin(f.bob) * 3);
         if (sprites.cod && sprites.cod.naturalWidth > 0) {
