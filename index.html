@@ -83,13 +83,13 @@
     </div>
   </div>
 
-  <div id="alertBanner">⚠️ 警告：接近北冰洋凍死線！</div>
+  <div id="alertBanner">⚠️ 警告：接近北冰洋淘汰線！</div>
   <div id="joyPad"><div id="joyKnob"></div></div>
 
   <div class="overlay" id="overlay">
     <div class="card">
       <h1 id="overlayTitle">鱈魚戰爭：冰島洋流大亂鬥</h1>
-      <p id="overlayDesc">在海上搶鱈魚！上方 <strong>12% 為北冰洋凍死線</strong>，進入即淘汰；撞擊對手會互相彈開。</p>
+      <p id="overlayDesc">在海上搶鱈魚！上方 <strong>12% 紅色虛線為北冰洋淘汰區</strong>，進入即淘汰；撞擊對手會互相彈開。</p>
       <p>❄️ <strong>寒流</strong>：定住 5 秒｜🔥 <strong>暖流</strong>：推向北冰洋（不擋魚群）</p>
       <p>操作：平板觸控搖桿 / 鍵盤 WASD（雙人時英國用方向鍵）</p>
       <button class="btn-primary" id="btnStart" type="button">開始搶鱈魚</button>
@@ -104,7 +104,7 @@
 
     const ARCTIC_RATIO = 0.12;
     const GAME_SECONDS = 60;
-    const CACHE_VER = 'v14';
+    const CACHE_VER = 'v15';
 
     const sprites = { map: null, iceland: null, uk: null, cod: null };
 
@@ -136,7 +136,6 @@
     window.addEventListener('resize', resize);
     resize();
 
-    // 領土避開區（冰島本島、右下英國／蘇格蘭）
     function getLandZones() {
       return [
         { cx: W * 0.34, cy: H * 0.31, rx: W * 0.145, ry: H * 0.125 },
@@ -162,8 +161,7 @@
         const d2 = nx * nx + ny * ny;
         if (d2 < 1) {
           const d = Math.sqrt(d2) || 0.001;
-          const ux = nx / d;
-          const uy = ny / d;
+          const ux = nx / d, uy = ny / d;
           entity.x = z.cx + ux * rx;
           entity.y = z.cy + uy * ry;
           const vn = entity.vx * ux + entity.vy * uy;
@@ -180,8 +178,7 @@
     const joyKnob = document.getElementById('joyKnob');
     if (isTouchDevice) joyPad.style.display = 'block';
 
-    let vsAI = true, running = false, timeLeft = GAME_SECONDS, lastTs = 0;
-    let bumpFlash = 0;
+    let vsAI = true, running = false, timeLeft = GAME_SECONDS, lastTs = 0, bumpFlash = 0;
     const keys = {};
     window.addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; });
     window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
@@ -210,7 +207,7 @@
     joyPad.addEventListener('pointercancel', e => { if (e.pointerId === joy.id) resetJoy(); });
 
     function randomSeaPos(r, minDistFrom = null) {
-      const minY = H * (ARCTIC_RATIO + 0.14);
+      const minY = H * (ARCTIC_RATIO + 0.15);
       const maxY = H - r - 24;
       for (let i = 0; i < 80; i++) {
         const x = r + 24 + Math.random() * Math.max(60, W - (r + 24) * 2);
@@ -236,16 +233,13 @@
     let cods = [];
     let streams = [];
 
-    // 曲線洋流：繞開冰島本島，並在挪威海留出魚群航道
     function buildStreams() {
       const p = (ax, ay, bx, by, cx, cy) => ({ x: W * ax, y: H * ay, cx: W * bx, cy: H * by, ex: W * cx, ey: H * cy });
       streams = [
-        // 暖流（右下往南／東南側分流，再沿東側外海往北推向北冰洋，不橫切挪威海魚區）
-        { type: 'warm', speed: 0.22, pts: [p(0.56, 0.96, 0.58, 0.78, 0.62, 0.62)], phase: 0.1 },
-        { type: 'warm', speed: 0.20, pts: [p(0.62, 0.62, 0.68, 0.44, 0.65, ARCTIC_RATIO + 0.05)], phase: 0.55 },
-        // 寒流（西側外海與北側外海繞行，絕不貫穿冰島）
-        { type: 'cold', speed: 0.21, pts: [p(0.08, ARCTIC_RATIO + 0.04, 0.06, 0.40, 0.12, 0.68)], phase: 0.2 },
-        { type: 'cold', speed: 0.19, pts: [p(0.12, 0.68, 0.24, 0.84, 0.42, 0.88)], phase: 0.65 }
+        { label: '🔥 北大西洋暖流', type: 'warm', speed: 0.22, pts: [p(0.56, 0.96, 0.58, 0.78, 0.62, 0.62)], phase: 0.1 },
+        { label: '🔥 挪威海流',     type: 'warm', speed: 0.20, pts: [p(0.62, 0.62, 0.68, 0.44, 0.65, ARCTIC_RATIO + 0.05)], phase: 0.55 },
+        { label: '❄️ 東格陵蘭寒流', type: 'cold', speed: 0.21, pts: [p(0.08, ARCTIC_RATIO + 0.04, 0.06, 0.40, 0.12, 0.68)], phase: 0.2 },
+        { label: '❄️ 冰島寒流',     type: 'cold', speed: 0.19, pts: [p(0.12, 0.68, 0.24, 0.84, 0.42, 0.88)], phase: 0.65 }
       ];
     }
 
@@ -262,11 +256,15 @@
 
     function spawnSeaCod() {
       const pos = randomSeaPos(18);
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 42 + Math.random() * 28;
       return {
         x: pos.x, y: pos.y,
-        vx: (Math.random() - 0.5) * 26,
-        vy: (Math.random() - 0.5) * 18,
-        r: 16, bob: Math.random() * Math.PI * 2
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        r: 16,
+        bob: Math.random() * Math.PI * 2,
+        turnTimer: 1.2 + Math.random() * 2.0
       };
     }
 
@@ -292,7 +290,7 @@
         const isCold = s.type === 'cold';
 
         ctx.save();
-        ctx.strokeStyle = isCold ? 'rgba(56, 189, 248, 0.52)' : 'rgba(251, 113, 133, 0.55)';
+        ctx.strokeStyle = isCold ? 'rgba(56, 189, 248, 0.56)' : 'rgba(251, 113, 133, 0.60)';
         ctx.lineWidth = 9;
         ctx.lineCap = 'round';
         ctx.beginPath();
@@ -314,6 +312,19 @@
           ctx.closePath(); ctx.fill();
           ctx.restore();
         }
+
+        // 洋流名稱標籤
+        const mid = quadPoint(s, 0.5);
+        ctx.font = 'bold 12px sans-serif';
+        const tw = ctx.measureText(s.label).width + 14;
+        ctx.fillStyle = isCold ? 'rgba(12, 74, 110, 0.85)' : 'rgba(159, 18, 57, 0.85)';
+        ctx.beginPath();
+        ctx.roundRect(mid.x - tw / 2, mid.y - 12, tw, 22, 999);
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(s.label, mid.x, mid.y - 1);
         ctx.restore();
       }
     }
@@ -365,7 +376,6 @@
         b.vy += inputY * 540 * dt;
       }
 
-      // 曲線洋流只影響國家球（且有護盾時不立刻凍住）
       for (const s of streams) {
         for (let t = 0.15; t <= 0.85; t += 0.35) {
           const pt = quadPoint(s, t);
@@ -392,39 +402,29 @@
 
       if (b.y - b.r <= H * ARCTIC_RATIO) {
         b.alive = false;
-        finishGame(b.warmPush > 0 ? `${b.name}被暖流推入北冰洋凍死了！` : `${b.name}自己衝進北冰洋凍死了！`);
+        finishGame(b.warmPush > 0 ? `${b.name}被暖流推入北冰洋淘汰了！` : `${b.name}自己衝進北冰洋淘汰了！`);
       }
     }
 
-    // 國家球互相碰撞：作用力分離＋彈性反彈
     function resolveBallCollision(a, b) {
       if (!a.alive || !b.alive) return;
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
+      const dx = b.x - a.x, dy = b.y - a.y;
       const dist = Math.hypot(dx, dy);
       const minDist = a.r + b.r;
       if (dist <= 0 || dist >= minDist) return;
 
-      const nx = dx / dist;
-      const ny = dy / dist;
+      const nx = dx / dist, ny = dy / dist;
       const overlap = (minDist - dist) * 0.5;
       a.x -= nx * overlap; a.y -= ny * overlap;
       b.x += nx * overlap; b.y += ny * overlap;
 
-      const rvx = b.vx - a.vx;
-      const rvy = b.vy - a.vy;
-      const velAlongNormal = rvx * nx + rvy * ny;
+      const velAlongNormal = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
       if (velAlongNormal > 0) return;
 
-      const restitution = 1.15;
-      const impulse = -(1 + restitution) * velAlongNormal / (1 / a.mass + 1 / b.mass);
-      const ix = impulse * nx;
-      const iy = impulse * ny;
+      const impulse = -(1 + 1.15) * velAlongNormal / (1 / a.mass + 1 / b.mass);
+      a.vx -= (impulse * nx) / a.mass; a.vy -= (impulse * ny) / a.mass;
+      b.vx += (impulse * nx) / b.mass; b.vy += (impulse * ny) / b.mass;
 
-      a.vx -= ix / a.mass; a.vy -= iy / a.mass;
-      b.vx += ix / b.mass; b.vy += iy / b.mass;
-
-      // 輕微震盪解凍與反作用力推開感
       bumpFlash = 0.14;
       pushOutOfLand(a, 6);
       pushOutOfLand(b, 6);
@@ -449,16 +449,38 @@
       if (sprites.map && sprites.map.naturalWidth > 0) ctx.drawImage(sprites.map, 0, 0, W, H);
       else { ctx.fillStyle = '#7dd3fc'; ctx.fillRect(0, 0, W, H); }
 
+      // 北冰洋淘汰區（紅色虛線）
       const arcticH = H * ARCTIC_RATIO;
-      ctx.fillStyle = 'rgba(224, 242, 254, 0.28)';
+      ctx.fillStyle = 'rgba(220, 38, 38, 0.22)';
       ctx.fillRect(0, 0, W, arcticH);
-      ctx.strokeStyle = '#bae6fd'; ctx.setLineDash([8, 6]);
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([10, 8]);
       ctx.beginPath(); ctx.moveTo(0, arcticH); ctx.lineTo(W, arcticH); ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = '#0f172a'; ctx.font = 'bold 13px sans-serif';
-      ctx.fillText('🧊 北冰洋凍死線（鱈魚不在這裡）', 14, arcticH - 8);
+      ctx.fillStyle = '#fee2e2';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.fillText('⛔ 北冰洋淘汰區（紅色虛線內淘汰，鱈魚不在這裡）', 14, arcticH - 8);
 
       drawStreams(dt);
+
+      // 鱈魚游動（待機與進行中都自然游動）
+      for (const f of cods) {
+        f.bob += dt * 6;
+        f.turnTimer -= dt;
+        if (f.turnTimer <= 0) {
+          const ang = Math.atan2(f.vy, f.vx) + (Math.random() - 0.5) * 1.4;
+          const spd = 38 + Math.random() * 34;
+          f.vx = Math.cos(ang) * spd;
+          f.vy = Math.sin(ang) * spd;
+          f.turnTimer = 1.2 + Math.random() * 2.2;
+        }
+        let nx = f.x + f.vx * dt;
+        let ny = f.y + f.vy * dt;
+        if (nx < 34 || nx > W - 34 || isOnLand(nx, f.y, 22)) { f.vx *= -1; nx = f.x + f.vx * dt; }
+        if (ny < arcticH + 38 || ny > H - 36 || isOnLand(f.x, ny, 22)) { f.vy *= -1; ny = f.y + f.vy * dt; }
+        if (!isOnLand(nx, ny, 16)) { f.x = nx; f.y = Math.max(arcticH + 34, ny); }
+      }
 
       if (running) {
         timeLeft = Math.max(0, timeLeft - dt);
@@ -487,16 +509,6 @@
         updateBall(uk, ux, uy, dt);
         resolveBallCollision(ice, uk);
 
-        // 鱈魚嚴格留在海上與北冰洋線以下
-        for (const f of cods) {
-          f.bob += dt * 4;
-          let nx = f.x + f.vx * dt;
-          let ny = f.y + f.vy * dt;
-          if (nx < 34 || nx > W - 34 || isOnLand(nx, f.y, 22)) { f.vx *= -1; nx = f.x + f.vx * dt; }
-          if (ny < arcticH + 36 || ny > H - 36 || isOnLand(f.x, ny, 22)) { f.vy *= -1; ny = f.y + f.vy * dt; }
-          if (!isOnLand(nx, ny, 16)) { f.x = nx; f.y = ny; }
-        }
-
         for (let i = cods.length - 1; i >= 0; i--) {
           const f = cods[i];
           if (ice.alive && Math.hypot(ice.x - f.x, ice.y - f.y) < ice.r + f.r) {
@@ -513,8 +525,10 @@
       }
 
       for (const f of cods) {
+        const heading = Math.atan2(f.vy, f.vx);
         ctx.save();
-        ctx.translate(f.x, f.y + Math.sin(f.bob) * 3);
+        ctx.translate(f.x, f.y + Math.sin(f.bob) * 3.5);
+        ctx.rotate(heading);
         if (sprites.cod && sprites.cod.naturalWidth > 0) ctx.drawImage(sprites.cod, -24, -20, 48, 40);
         else { ctx.font = '22px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('🐟', 0, 0); }
         ctx.restore();
